@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """ElectroHeart Windows Bluetooth Classic SPP bridge.
-Reads 10-byte A5 5A + sequence + three ADC uint16 little-endian frames.
+Auto-detects the active ESP32 COM port and supports the legacy 8-byte
+and current 10-byte A5 5A binary frame formats.
 """
 import asyncio
 import json
@@ -20,33 +21,53 @@ ROOT = Path(__file__).resolve().parent.parent
 HTTP_HOST, HTTP_PORT = "127.0.0.1", 8000
 WS_HOST, WS_PORT = "127.0.0.1", 8765
 BAUD = 115200
-FRAME_SIZE = 10
 frames = queue.Queue(maxsize=30000)
 stop_event = threading.Event()
 
 
-def choose_port():
-    ports = sorted(list(list_ports.comports()), key=lambda p: p.device)
+def detect_frame_format(port_name, timeout=2.0):
+    """Return (8 or 10) only after observing two consecutive frame headers."""
+    try:
+        with serial.Serial(port_name, BAUD, timeout=0.15) as ser:
+            data = bytearray()
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                chunk = ser.read(512)
+                if chunk:
+                    data.extend(chunk)
+                pos = data.find(b"\xA5\x5A")
+                if pos >= 0:
+                    del data[:pos]
+                    if len(data) >= 12:
+                        if data[8:10] == b"\xA5\x5A":
+                            return 8
+                        if data[10:12] == b"\xA5\x5A":
+                            return 10
+                    if len(data) > 64:
+                        del data[:-12]
+    except Exception as exc:
+        print(f"  {port_name}: unavailable ({exc})")
+    return None
+
+
+def auto_detect_port():
+    ports = list(list_ports.comports())
+    ports.sort(key=lambda p: (0 if "bluetooth" in (p.description or "").lower() else 1, p.device))
     if not ports:
-        raise RuntimeError("No serial COM ports found. Pair the ESP32 in Windows Bluetooth settings first.")
-    print("\nDetected serial ports:")
-    for i, p in enumerate(ports, 1):
-        print(f"  {i}. {p.device:8} {p.description}")
-    print("\nSelect the ESP32 Bluetooth SPP OUTGOING port (not Incoming).")
-    while True:
-        choice = input("Enter list number (or type COM number, e.g. COM7): ").strip().upper()
-        if choice.startswith("COM"):
-            if any(p.device.upper() == choice for p in ports):
-                return choice
-            print("That COM port is not in the detected list.")
-        else:
-            try:
-                n = int(choice)
-                if 1 <= n <= len(ports):
-                    return ports[n - 1].device
-            except ValueError:
-                pass
-            print("Enter a valid list number or COM name.")
+        raise RuntimeError("No COM ports found. Pair the ESP32 in Windows Bluetooth settings.")
+    print("\nScanning COM ports for live ElectroHeart binary data...")
+    for p in ports:
+        print(f"  Testing {p.device} — {p.description}")
+        frame_size = detect_frame_format(p.device)
+        if frame_size:
+            print(f"\n[FOUND] ESP32 data detected on {p.device} ({frame_size}-byte protocol).")
+            return p.device, frame_size
+    lines = "\n".join(f"  {p.device}: {p.description}" for p in ports)
+    raise RuntimeError(
+        "No live ElectroHeart frames detected on the available COM ports.\n"
+        "Check that the ESP32 is powered and paired, close Arduino Serial Monitor/Plotter,\n"
+        "and confirm Windows has an OUTGOING Bluetooth COM port.\nDetected ports:\n" + lines
+    )
 
 
 def put_event(item):
@@ -60,45 +81,49 @@ def put_event(item):
             pass
 
 
-def serial_worker(port_name):
+def serial_worker(port_name, frame_size):
+    synthetic_seq = 0
     try:
         with serial.Serial(port_name, BAUD, timeout=0.1) as ser:
-            print(f"\n[OK] Opened {port_name}. Waiting for ESP32 binary frames...")
-            put_event(("status", f"Serial open on {port_name}; waiting for sensor data"))
+            print(f"[OK] Reading {port_name}. Leave this window open.")
+            put_event(("status", f"ESP32 SPP active on {port_name}"))
             buf = bytearray()
             while not stop_event.is_set():
                 chunk = ser.read(4096)
                 if not chunk:
                     continue
                 buf.extend(chunk)
-                while len(buf) >= FRAME_SIZE:
+                while len(buf) >= frame_size:
                     pos = buf.find(b"\xA5\x5A")
                     if pos < 0:
                         del buf[:-1]
                         break
                     if pos:
                         del buf[:pos]
-                    if len(buf) < FRAME_SIZE:
+                    if len(buf) < frame_size:
                         break
-                    packet = buf[:FRAME_SIZE]
-                    del buf[:FRAME_SIZE]
-                    seq = packet[2] | (packet[3] << 8)
+                    packet = buf[:frame_size]
+                    del buf[:frame_size]
+                    if frame_size == 10:
+                        seq = packet[2] | (packet[3] << 8)
+                        offset = 4
+                    else:
+                        seq = synthetic_seq & 0xFFFF
+                        synthetic_seq += 1
+                        offset = 2
                     values = [
-                        packet[4] | (packet[5] << 8),
-                        packet[6] | (packet[7] << 8),
-                        packet[8] | (packet[9] << 8),
+                        packet[offset] | (packet[offset + 1] << 8),
+                        packet[offset + 2] | (packet[offset + 3] << 8),
+                        packet[offset + 4] | (packet[offset + 5] << 8),
                     ]
                     if all(0 <= v <= 4095 for v in values):
                         put_event(("frame", [seq, *values]))
     except Exception as exc:
-        put_event(("error", f"Could not read {port_name}: {exc}. Check that it is the ESP32 OUTGOING port and no other app is using it."))
-        print(f"\n[ERROR] {exc}")
-        print("Close this window, close Arduino Serial Monitor/Plotter, then restart and choose the correct OUTGOING COM port.")
+        put_event(("error", f"Serial connection lost on {port_name}: {exc}. Restart the bridge and check the Bluetooth COM port."))
 
 
 async def ws_handler(websocket):
-    print("[OK] Dashboard connected to local bridge.")
-    put_event(("status", "Dashboard connected; reading ESP32 Bluetooth data"))
+    print("[OK] Dashboard connected to bridge.")
     try:
         while True:
             kind, payload = await asyncio.to_thread(frames.get)
@@ -121,23 +146,16 @@ async def ws_handler(websocket):
 
 
 async def main():
-    port_name = choose_port()
-    # Opening here gives an immediate, clear error if this is not the usable SPP port.
-    try:
-        ser = serial.Serial(port_name, BAUD, timeout=0.1)
-        ser.close()
-    except Exception as exc:
-        raise RuntimeError(f"Cannot open {port_name}: {exc}. Choose the ESP32 OUTGOING Bluetooth COM port.") from exc
-
-    reader = threading.Thread(target=serial_worker, args=(port_name,), daemon=True)
+    port_name, frame_size = auto_detect_port()
+    reader = threading.Thread(target=serial_worker, args=(port_name, frame_size), daemon=True)
     reader.start()
     handler = partial(SimpleHTTPRequestHandler, directory=str(ROOT))
     httpd = ThreadingHTTPServer((HTTP_HOST, HTTP_PORT), handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     url = f"http://{HTTP_HOST}:{HTTP_PORT}/"
-    print(f"\nElectroHeart local dashboard: {url}")
-    print(f"WebSocket bridge: ws://{WS_HOST}:{WS_PORT}")
-    print("Keep this window open while using the dashboard. Press Ctrl+C to stop.")
+    print(f"\nElectroHeart dashboard: {url}")
+    print(f"Bluetooth data bridge: ws://{WS_HOST}:{WS_PORT}")
+    print("Dashboard will open automatically. Press Ctrl+C to stop the bridge.")
     webbrowser.open(url)
     try:
         async with websockets.serve(ws_handler, WS_HOST, WS_PORT, max_size=None, ping_interval=20):
