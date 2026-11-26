@@ -156,9 +156,9 @@ async def main():
     print(f"\nElectroHeart dashboard: {url}")
     print(f"Bluetooth data bridge: ws://{WS_HOST}:{WS_PORT}")
     print("Dashboard will open automatically. Press Ctrl+C to stop the bridge.")
-    webbrowser.open(url)
     try:
         async with websockets.serve(ws_handler, WS_HOST, WS_PORT, max_size=None, ping_interval=20):
+            webbrowser.open(url)
             await asyncio.Future()
     finally:
         stop_event.set()
