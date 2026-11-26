@@ -1,7 +1,7 @@
 /* ElectroHeart: direct Windows Web Serial connection to ESP32 Bluetooth Classic SPP.
    Binary frame: A5 5A | seq uint16 LE | CH1/2/3 uint16 LE = 10 bytes. */
 "use strict";
-const SAMPLE_RATE=4000,DISPLAY_POINTS=600,FRAME_SIZE=10;
+const SAMPLE_RATE=1000,DISPLAY_POINTS=600,FRAME_SIZE=10;
 const state={port:null,reader:null,running:false,paused:false,frames:0,rateCount:0,rateStart:0,history:[[],[],[]],csv:[],events:[[],[],[]],lastPeak:[0,0,0],baseline:[2048,2048,2048],noise:[12,12,12],audio:null,audioQueue:[[],[],[]],buffer:new Uint8Array(0)};
 const $=id=>document.getElementById(id);
 function setStatus(s,online=false){$("connectionStatus").textContent=s;$("statusDot").classList.toggle("online",online)}
