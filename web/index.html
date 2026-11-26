@@ -57,11 +57,11 @@ function setButtons(connected){$('connect').disabled=connected;$('disconnect').d
 function bpmFor(i){const a=intervals[i];if(a.length<3)return '—';const sorted=[...a].sort((x,y)=>x-y);const med=sorted[Math.floor(sorted.length/2)];const bpm=60/(med/1000);return bpm>=30&&bpm<=170?Math.round(bpm):'—'}
 function detect(i,v,t){
   base[i]+=0.003*(v-base[i]);const amp=Math.abs(v-base[i]);env[i]+=0.12*(amp-env[i]);
-  const threshold=Math.max(22,env[i]*0.72);
-  if(env[i]>threshold&&!above[i]&&t-lastPeak[i]>300){
+  const threshold=Math.max(28,env[i]*1.8);
+  if(amp>threshold&&!above[i]&&t-lastPeak[i]>300){
     if(lastPeak[i]){const dt=t-lastPeak[i];if(dt>=350&&dt<=2000){intervals[i].push(dt);if(intervals[i].length>9)intervals[i].shift()}}
     lastPeak[i]=t;above[i]=true;
-  } else if(env[i]<threshold*0.55) above[i]=false;
+  } else if(amp<Math.max(12,env[i]*0.8)) above[i]=false;
 }
 function addFrame(vals){
  const t=frames*1000/SAMPLE_RATE;frames++;lastValues=vals;
