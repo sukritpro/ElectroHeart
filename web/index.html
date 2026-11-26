@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ElectroHeart | 3-Channel Monitor</title>
+<style>
+:root{color-scheme:dark;--bg:#07111f;--panel:#101e30;--line:#20344b;--muted:#9aadc3;--text:#edf5ff;--cyan:#42d6e8;--green:#45d49a;--red:#ff687d}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#07111f,#0b1728);color:var(--text);font:15px/1.5 system-ui,Segoe UI,Arial,sans-serif}
+header{padding:22px clamp(16px,4vw,42px);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+h1{margin:0;font-size:clamp(22px,4vw,32px);letter-spacing:.02em}h1 span{color:var(--cyan)}.sub{color:var(--muted);font-size:13px}
+main{max-width:1200px;margin:auto;padding:22px clamp(12px,3vw,28px) 40px}
+.toolbar,.panel,.channel{background:rgba(16,30,48,.92);border:1px solid var(--line);border-radius:16px}
+.toolbar{padding:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+button,select{border:1px solid #31506d;background:#172a40;color:var(--text);border-radius:10px;padding:10px 14px;font:inherit}
+button{cursor:pointer;font-weight:650}button.primary{background:#087f91;border-color:#159bad}button:disabled{opacity:.45;cursor:not-allowed}
+.status{margin-left:auto;color:var(--muted);font-size:13px}.status b{color:var(--green)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.channel{padding:15px;min-width:0}.channel h2{font-size:17px;margin:0 0 4px}.meta{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
+canvas{width:100%;height:180px;display:block;margin:10px 0;background:#081321;border:1px solid #1c3148;border-radius:10px}
+.metrics{display:flex;gap:14px;align-items:end;flex-wrap:wrap}.metric strong{font-size:27px;display:block;line-height:1.1}.metric small{color:var(--muted)}
+.panel{padding:16px;margin-top:16px}.panel h2{font-size:16px;margin:0 0 8px}.note{font-size:13px;color:var(--muted)}
+.alert{color:#ffd28a}.actions{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:850px){.grid{grid-template-columns:1fr}.channel canvas{height:160px}.status{margin-left:0;width:100%}}
+</style>
+</head>
+<body>
+<header><div><h1><span>Electro</span>Heart</h1><div class="sub">Three-channel heart-sound acquisition dashboard</div></div><div class="sub">Bluetooth Classic SPP · 1,000 samples/s · 12-bit ADC</div></header>
+<main>
+<section class="toolbar">
+<button class="primary" id="connect">Connect Bluetooth COM</button>
+<button id="disconnect" disabled>Disconnect</button>
+<button id="pause" disabled>Pause display</button>
+<button id="csv" disabled>Export CSV</button>
+<label class="sub">Listen to
+<select id="listen"><option value="0">Channel 1</option><option value="1">Channel 2</option><option value="2">Channel 3</option></select></label>
+<button id="audio" disabled>Start live audio</button>
+<div class="status" id="status">Not connected. Pair ESP32-HEART in your operating system first.</div>
+</section>
+<section class="grid" id="channels">
+  <article class="channel"><h2>Channel 1</h2><div class="meta"><span>GPIO 34</span><span id="frames0">0 samples</span></div><canvas id="plot0"></canvas><div class="metrics"><div class="metric"><strong id="adc0">—</strong><small>ADC (0–4095)</small></div><div class="metric"><strong id="bpm0">—</strong><small>Estimated BPM</small></div></div></article>
+  <article class="channel"><h2>Channel 2</h2><div class="meta"><span>GPIO 35</span><span id="frames1">0 samples</span></div><canvas id="plot1"></canvas><div class="metrics"><div class="metric"><strong id="adc1">—</strong><small>ADC (0–4095)</small></div><div class="metric"><strong id="bpm1">—</strong><small>Estimated BPM</small></div></div></article>
+  <article class="channel"><h2>Channel 3</h2><div class="meta"><span>GPIO 32</span><span id="frames2">0 samples</span></div><canvas id="plot2"></canvas><div class="metrics"><div class="metric"><strong id="adc2">—</strong><small>ADC (0–4095)</small></div><div class="metric"><strong id="bpm2">—</strong><small>Estimated BPM</small></div></div></article>
+</section>
+<section class="panel"><h2>Signal interpretation</h2><div class="note">The dashboard displays raw sensor samples and a provisional acoustic-peak interval estimate. It does not yet identify S1/S2/S3/S4 or provide a clinically validated heart rate. BPM remains blank until enough plausible repeated peaks are observed. Sensor placement, analog gain, filtering and calibration affect results.</div></section>
+<section class="panel"><h2>Connection notes</h2><div class="note">This page uses the Web Serial API to read the virtual COM port created by Bluetooth Classic SPP. It is intended for Chrome/Edge on desktop. Pair <b>ESP32-HEART</b> in Windows Bluetooth settings, find its outgoing Bluetooth serial COM port in Device Manager, then click Connect and select that port. A normal mobile browser cannot directly open generic Bluetooth Classic SPP: Android needs an SPP companion app; iOS/iPadOS generally needs a supported accessory/app route. BLE is not used.</div></section>
+</main>
+<script>
+(() => {
+const SAMPLE_RATE=1000, VIEW=900, HEADER=[0xA5,0x5A];
+const $=id=>document.getElementById(id);
+let port=null,reader=null,paused=false,frames=0,buf=[],pending=[],lastValues=[0,0,0];
+const histories=[[],[],[]], intervals=[[],[],[]], lastPeak=[0,0,0], env=[0,0,0], base=[2048,2048,2048], above=[false,false,false];
+let csvRows=[],audioCtx=null,audioNode=null,audioQueue=new Float32Array(16384),audioWrite=0,audioRead=0,audioOn=false;
+function status(t,ok=false){$('status').innerHTML=ok?'<b>● Connected</b> · '+t:t}
+function setButtons(connected){$('connect').disabled=connected;$('disconnect').disabled=!connected;$('pause').disabled=!connected;$('csv').disabled=!connected;$('audio').disabled=!connected}
+function bpmFor(i){const a=intervals[i];if(a.length<3)return '—';const sorted=[...a].sort((x,y)=>x-y);const med=sorted[Math.floor(sorted.length/2)];const bpm=60/(med/1000);return bpm>=30&&bpm<=170?Math.round(bpm):'—'}
+function detect(i,v,t){
+  base[i]+=0.003*(v-base[i]);const amp=Math.abs(v-base[i]);env[i]+=0.12*(amp-env[i]);
+  const threshold=Math.max(22,env[i]*0.72);
+  if(env[i]>threshold&&!above[i]&&t-lastPeak[i]>300){
+    if(lastPeak[i]){const dt=t-lastPeak[i];if(dt>=350&&dt<=2000){intervals[i].push(dt);if(intervals[i].length>9)intervals[i].shift()}}
+    lastPeak[i]=t;above[i]=true;
+  } else if(env[i]<threshold*0.55) above[i]=false;
+}
+function addFrame(vals){
+ const t=frames*1000/SAMPLE_RATE;frames++;lastValues=vals;
+ vals.forEach((v,i)=>{histories[i].push(v);if(histories[i].length>VIEW)histories[i].shift();detect(i,v,t);$('adc'+i).textContent=v;$('bpm'+i).textContent=bpmFor(i);$('frames'+i).textContent=frames+' samples'});
+ csvRows.push([frames,t.toFixed(3),...vals].join(','));if(csvRows.length>180000)csvRows.shift();
+ if(audioOn){const i=+$('listen').value;const sample=Math.max(-1,Math.min(1,(vals[i]-2048)/2048));audioQueue[audioWrite]=sample;audioWrite=(audioWrite+1)%audioQueue.length;if(audioWrite===audioRead)audioRead=(audioRead+1)%audioQueue.length}
+ if(!paused && frames%5===0)drawAll();
+}
+function draw(i){
+ const c=$('plot'+i),dpr=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);
+ const x=c.getContext('2d');x.scale(dpr,dpr);x.fillStyle='#081321';x.fillRect(0,0,w,h);
+ x.strokeStyle='#183049';x.lineWidth=1;for(let k=1;k<5;k++){const y=h*k/5;x.beginPath();x.moveTo(0,y);x.lineTo(w,y);x.stroke()}
+ const a=histories[i];if(a.length<2)return;
+ x.strokeStyle=['#43d6e8','#55d99c','#b59aff'][i];x.lineWidth=1.5;x.beginPath();
+ a.forEach((v,j)=>{const px=j/(VIEW-1)*w,py=h-(v/4095)*h;if(j===0)x.moveTo(px,py);else x.lineTo(px,py)});x.stroke();
+}
+function drawAll(){for(let i=0;i<3;i++)draw(i)}
+function parseBytes(chunk){
+ for(const b of chunk)pending.push(b);
+ while(pending.length>=8){
+  let p=-1;for(let i=0;i<pending.length-1;i++){if(pending[i]===HEADER[0]&&pending[i+1]===HEADER[1]){p=i;break}}
+  if(p<0){pending=pending.slice(-1);return}
+  if(p>0)pending.splice(0,p);
+  if(pending.length<8)return;
+  const vals=[pending[2]|(pending[3]<<8),pending[4]|(pending[5]<<8),pending[6]|(pending[7]<<8)];
+  pending.splice(0,8);addFrame(vals);
+ }
+}
+async function connect(){
+ if(!('serial' in navigator)){status('Web Serial unavailable. Use current Chrome or Edge on desktop.');return}
+ try{port=await navigator.serial.requestPort();await port.open({baudRate:115200});reader=port.readable.getReader();setButtons(true);status('Bluetooth serial port open · receiving frames',true);readLoop()}catch(e){status('Connection failed: '+e.message);port=null;setButtons(false)}
+}
+async function readLoop(){try{while(port&&reader){const {value,done}=await reader.read();if(done)break;if(value)parseBytes(value)}}catch(e){status('Serial read stopped: '+e.message)}finally{if(reader){try{reader.releaseLock()}catch{}}reader=null;if(port){try{await port.close()}catch{}}port=null;setButtons(false);if(!audioOn)status('Disconnected')}}
+async function disconnect(){if(reader){try{await reader.cancel()}catch{}}}
+function togglePause(){paused=!paused;$('pause').textContent=paused?'Resume display':'Pause display';if(!paused)drawAll()}
+function exportCSV(){const blob=new Blob(['sample_index,time_seconds,ch1_adc,ch2_adc,ch3_adc\n'+csvRows.join('\n')],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='electroheart_3channel.csv';a.click();URL.revokeObjectURL(a.href)}
+function toggleAudio(){
+ if(audioOn){audioOn=false;if(audioNode){audioNode.disconnect();audioNode=null}if(audioCtx){audioCtx.close();audioCtx=null}$('audio').textContent='Start live audio';return}
+ const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx){status('Audio output is not supported');return}
+ audioCtx=new Ctx();audioNode=audioCtx.createScriptProcessor(1024,0,1);
+ audioNode.onaudioprocess=e=>{const out=e.outputBuffer.getChannelData(0);for(let n=0;n<out.length;n++){if(audioRead!==audioWrite){out[n]=audioQueue[audioRead];audioRead=(audioRead+1)%audioQueue.length}else out[n]=0}};
+ audioNode.connect(audioCtx.destination);audioOn=true;$('audio').textContent='Stop live audio';audioCtx.resume();
+}
+$('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',disconnect);$('pause').addEventListener('click',togglePause);$('csv').addEventListener('click',exportCSV);$('audio').addEventListener('click',toggleAudio);
+window.addEventListener('resize',drawAll);drawAll();
+})();
+</script>
+</body></html>
