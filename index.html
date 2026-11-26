@@ -1,45 +1,15 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#071321">
-  <title>ElectroHeart | 3-Channel Monitor</title>
-  <link rel="stylesheet" href="styles.css">
-</head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#071321"><title>ElectroHeart | 3-Channel Monitor</title><link rel="stylesheet" href="styles.css"></head>
 <body>
-  <header class="topbar">
-    <div>
-      <div class="eyebrow">ESP32 · BLUETOOTH CLASSIC SPP</div>
-      <h1>ElectroHeart</h1>
-      <p class="sub">Three-channel heart-sound acquisition dashboard</p>
-    </div>
-    <div class="status-wrap"><span id="statusDot" class="dot"></span><span id="connectionStatus">Disconnected</span></div>
-  </header>
-  <main>
-    <section class="toolbar panel">
-      <div class="controls">
-        <button id="connectBtn" class="primary">Connect Bluetooth COM</button>
-        <button id="disconnectBtn" disabled>Disconnect</button>
-        <button id="pauseBtn" disabled>Pause display</button>
-        <button id="csvBtn" disabled>Export CSV</button>
-      </div>
-      <p class="hint">Windows: pair <b>ESP32-HEART</b> in Bluetooth settings first, then choose its outgoing Bluetooth COM port.</p>
-      <p id="errorText" class="error" role="status"></p>
-    </section>
-    <section class="metrics">
-      <article class="metric panel"><span>Samples received</span><strong id="samplesTotal">0</strong></article>
-      <article class="metric panel"><span>Sampling rate</span><strong id="sampleRate">—</strong></article>
-      <article class="metric panel"><span>Last packet</span><strong id="lastPacket">—</strong></article>
-    </section>
-    <section class="channels" id="channels">
-      <article class="channel panel" data-channel="0"><div class="channel-head"><div><span class="channel-tag">CHANNEL 1</span><h2>Sensor 1</h2></div><div class="bpm"><strong id="bpm0">—</strong><span>BPM estimate</span></div></div><div class="readings"><span>ADC <b id="adc0">—</b></span><span>Signal <b id="signal0">Waiting</b></span></div><canvas id="graph0" aria-label="Channel 1 waveform"></canvas><div class="event" id="event0">No confirmed beat event</div></article>
-      <article class="channel panel" data-channel="1"><div class="channel-head"><div><span class="channel-tag">CHANNEL 2</span><h2>Sensor 2</h2></div><div class="bpm"><strong id="bpm1">—</strong><span>BPM estimate</span></div></div><div class="readings"><span>ADC <b id="adc1">—</b></span><span>Signal <b id="signal1">Waiting</b></span></div><canvas id="graph1" aria-label="Channel 2 waveform"></canvas><div class="event" id="event1">No confirmed beat event</div></article>
-      <article class="channel panel" data-channel="2"><div class="channel-head"><div><span class="channel-tag">CHANNEL 3</span><h2>Sensor 3</h2></div><div class="bpm"><strong id="bpm2">—</strong><span>BPM estimate</span></div></div><div class="readings"><span>ADC <b id="adc2">—</b></span><span>Signal <b id="signal2">Waiting</b></span></div><canvas id="graph2" aria-label="Channel 3 waveform"></canvas><div class="event" id="event2">No confirmed beat event</div></article>
-    </section>
-    <section class="panel audio-panel"><div><span class="eyebrow">LIVE AUDIO</span><h2>Listen to sensor signal</h2><p class="hint">Plays the selected channel's received samples. Headphones are recommended; keep volume low.</p></div><div class="audio-controls"><select id="audioChannel" aria-label="Audio channel"><option value="0">Channel 1</option><option value="1">Channel 2</option><option value="2">Channel 3</option></select><button id="audioBtn" disabled>Start audio</button><label class="volume">Volume <input id="volume" type="range" min="0" max="1" step="0.05" value="0.35"></label></div></section>
-    <p class="disclaimer">Research / educational acquisition tool. BPM and signal events are experimental estimates, not a medical diagnosis or clinically validated measurement. S1/S2/S3/S4 classification is not claimed by this initial build.</p>
-  </main>
-  <script src="app.js"></script>
-</body>
-</html>
+<header class="topbar"><div><div class="eyebrow">ESP32 · BLUETOOTH CLASSIC SPP</div><h1>ElectroHeart</h1><p class="sub">Three-channel heart-sound acquisition dashboard</p></div><div class="status-wrap"><span id="statusDot" class="dot"></span><span id="connectionStatus">Disconnected</span></div></header>
+<main>
+<section class="toolbar panel"><div class="controls"><button id="connectBtn" class="primary">Connect Bluetooth COM</button><button id="disconnectBtn" disabled>Disconnect</button><button id="pauseBtn" disabled>Pause display</button><button id="csvBtn" disabled>Export CSV</button></div><p class="hint">Windows: pair <b>ESP32-HEART</b> in Bluetooth settings first, then choose its outgoing Bluetooth COM port.</p><p id="errorText" class="error" role="status"></p></section>
+<section class="metrics"><article class="metric panel"><span>Samples received</span><strong id="samplesTotal">0</strong></article><article class="metric panel"><span>Sampling rate</span><strong id="sampleRate">—</strong></article><article class="metric panel"><span>Last packet</span><strong id="lastPacket">—</strong></article></section>
+<section class="channels" id="channels">
+<article class="channel panel"><div class="channel-head"><div><span class="channel-tag">CHANNEL 1</span><h2>Sensor 1</h2></div><div class="bpm"><strong id="bpm0">—</strong><span>BPM estimate</span></div></div><div class="readings"><span>ADC <b id="adc0">—</b></span><span>Signal <b id="signal0">Waiting</b></span></div><canvas id="graph0" aria-label="Channel 1 waveform"></canvas><div class="event" id="event0">No confirmed beat event</div></article>
+<article class="channel panel"><div class="channel-head"><div><span class="channel-tag">CHANNEL 2</span><h2>Sensor 2</h2></div><div class="bpm"><strong id="bpm1">—</strong><span>BPM estimate</span></div></div><div class="readings"><span>ADC <b id="adc1">—</b></span><span>Signal <b id="signal1">Waiting</b></span></div><canvas id="graph1" aria-label="Channel 2 waveform"></canvas><div class="event" id="event1">No confirmed beat event</div></article>
+<article class="channel panel"><div class="channel-head"><div><span class="channel-tag">CHANNEL 3</span><h2>Sensor 3</h2></div><div class="bpm"><strong id="bpm2">—</strong><span>BPM estimate</span></div></div><div class="readings"><span>ADC <b id="adc2">—</b></span><span>Signal <b id="signal2">Waiting</b></span></div><canvas id="graph2" aria-label="Channel 3 waveform"></canvas><div class="event" id="event2">No confirmed beat event</div></article>
+</section>
+<section class="panel audio-panel"><div><span class="eyebrow">LIVE AUDIO</span><h2>Listen to sensor signal</h2><p class="hint">Plays the selected channel's received samples. Headphones are recommended; keep volume low.</p></div><div class="audio-controls"><select id="audioChannel" aria-label="Audio channel"><option value="0">Channel 1</option><option value="1">Channel 2</option><option value="2">Channel 3</option></select><button id="audioBtn" disabled>Start audio</button><label class="volume">Volume <input id="volume" type="range" min="0" max="1" step="0.05" value="0.35"></label></div></section>
+<p class="disclaimer">Research / educational acquisition tool. BPM and signal events are experimental estimates, not a medical diagnosis or clinically validated measurement. S1/S2/S3/S4 classification is not implemented in this initial build.</p>
+</main><script src="app.js"></script></body></html>
