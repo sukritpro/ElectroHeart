@@ -67,7 +67,7 @@ function addFrame(vals){
  const t=frames*1000/SAMPLE_RATE;frames++;lastValues=vals;
  vals.forEach((v,i)=>{histories[i].push(v);if(histories[i].length>VIEW)histories[i].shift();detect(i,v,t);$('adc'+i).textContent=v;$('bpm'+i).textContent=bpmFor(i);$('frames'+i).textContent=frames+' samples'});
  csvRows.push([frames,t.toFixed(3),...vals].join(','));if(csvRows.length>180000)csvRows.shift();
- if(audioOn){const i=+$('listen').value;const sample=Math.max(-1,Math.min(1,(vals[i]-2048)/2048));audioQueue[audioWrite]=sample;audioWrite=(audioWrite+1)%audioQueue.length;if(audioWrite===audioRead)audioRead=(audioRead+1)%audioQueue.length}
+ if(audioOn){const i=+$('listen').value;const sample=Math.max(-1,Math.min(1,(vals[i]-2048)/2048));audioQueue[audioWrite]=sample;audioWrite=(audioWrite+1)%audioQueue.length}
  if(!paused && frames%5===0)drawAll();
 }
 function draw(i){
@@ -102,7 +102,7 @@ function toggleAudio(){
  if(audioOn){audioOn=false;if(audioNode){audioNode.disconnect();audioNode=null}if(audioCtx){audioCtx.close();audioCtx=null}$('audio').textContent='Start live audio';return}
  const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx){status('Audio output is not supported');return}
  audioCtx=new Ctx();audioNode=audioCtx.createScriptProcessor(1024,0,1);
- audioNode.onaudioprocess=e=>{const out=e.outputBuffer.getChannelData(0);for(let n=0;n<out.length;n++){if(audioRead!==audioWrite){out[n]=audioQueue[audioRead];audioRead=(audioRead+1)%audioQueue.length}else out[n]=0}};
+ audioReadPos=(audioWrite-200+audioQueue.length)%audioQueue.length;\n audioNode.onaudioprocess=e=>{const out=e.outputBuffer.getChannelData(0),step=SAMPLE_RATE/audioCtx.sampleRate;for(let n=0;n<out.length;n++){const i0=Math.floor(audioReadPos),i1=(i0+1)%audioQueue.length,available=(audioWrite-audioReadPos+audioQueue.length)%audioQueue.length;if(available>2){const frac=audioReadPos-i0;out[n]=audioQueue[i0]*(1-frac)+audioQueue[i1]*frac;audioReadPos=(audioReadPos+step)%audioQueue.length}else out[n]=0}};
  audioNode.connect(audioCtx.destination);audioOn=true;$('audio').textContent='Stop live audio';audioCtx.resume();
 }
 $('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',disconnect);$('pause').addEventListener('click',togglePause);$('csv').addEventListener('click',exportCSV);$('audio').addEventListener('click',toggleAudio);
